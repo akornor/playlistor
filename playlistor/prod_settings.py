@@ -1,7 +1,10 @@
+import logging
+
 import sentry_sdk
 from requests.exceptions import HTTPError
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from spotipy.exceptions import SpotifyException
 
@@ -13,21 +16,65 @@ def before_send(event, hint):
         exc_type, exc_value, tb = hint["exc_info"]
 
         if isinstance(exc_value, (SpotifyException, HTTPError)):
-            if (hasattr(exc_value, "http_status") and exc_value.http_status == 404) or (
-                hasattr(exc_value, "response") and exc_value.response.status_code == 404
+            response = getattr(exc_value, "response", None)
+            if getattr(exc_value, "http_status", None) == 404 or (
+                getattr(response, "status_code", None) == 404
             ):
                 return None
 
     return event
 
 
-sentry_sdk.init(
-    dsn=get_secret("SENTRY_DSN"),
-    integrations=[DjangoIntegration(), CeleryIntegration(), RedisIntegration()],
-    before_send=before_send,
-)
+SENTRY_OPTIONS = {
+    "dsn": get_secret("SENTRY_DSN"),
+    "integrations": [
+        DjangoIntegration(),
+        CeleryIntegration(),
+        RedisIntegration(),
+        LoggingIntegration(
+            level=None,
+            event_level=logging.ERROR,
+            breadcrumb_level=logging.INFO,
+        ),
+    ],
+    "before_send": before_send,
+    "attach_stacktrace": False,
+    # Keep SDK 2's privacy behavior rather than adopting SDK 3's broader defaults.
+    "data_collection": {
+        "user_info": False,
+        "http_bodies": [],
+        "graphql": {"document": False, "variables": False},
+        "gen_ai": {"inputs": False, "outputs": False},
+        "mcp": {"inputs": False, "outputs": False},
+        "database_query_data": False,
+        "queues": False,
+        "http_headers": {
+            "request": {
+                "mode": "denylist",
+                "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+        },
+        "cookies": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+        "url_query_params": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+    },
+}
 
-STATICFILES_STORAGE = "whitenoise.storage.CompressedStaticFilesStorage"
+sentry_sdk.init(**SENTRY_OPTIONS)
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
 
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
 
