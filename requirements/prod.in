@@ -1,2 +1,0 @@
--r common.in
-gunicorn>=22.0.0

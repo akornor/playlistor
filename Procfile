@@ -1,3 +1,3 @@
-web: python3 manage.py runserver
-worker: REMAP_SIGTERM=SIGQUIT python3 manage.py runworker
+web: uv run --env-file .env --no-sync python manage.py runserver
+worker: REMAP_SIGTERM=SIGQUIT uv run --env-file .env --no-sync python manage.py runworker
 redis: redis-server
